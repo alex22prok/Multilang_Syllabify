@@ -58,9 +58,9 @@ def parse_chat_text(
     strip_punct: bool,
 ):
     """
-    Extract utterances from a single CHAT transcript, excluding *CHI tiers.
+    Extract CDS utterances from a single CHAT transcript
 
-    Returns a list of normalized utterance strings (adult / non-CHI + optional dep tier).
+    Returns a list of normalized utterance strings
     """
     out_lines = []
     last_speaker = None
@@ -99,13 +99,11 @@ def parse_chat_text(
 
 def iter_local_cha(root_dir: str, *, filter_path: str | None = None):
     """
-    Walk a local directory tree and yield (name, text) for each .cha file.
-
-    Also looks inside any .zip files and yields .cha members.
+    yield (name, text) for each .cha file.
+    looks inside path and .zip files
 
     - root_dir: path to a directory containing downloaded CHILDES transcripts.
     - filter_path: optional substring to restrict which files to include
-      (applied to relative paths and to paths inside zips).
     """
     root_dir = os.path.abspath(root_dir)
 
@@ -210,8 +208,4 @@ def main():
         f"Done. Processed root={args.root!r}. "
         f"Wrote {total_lines} lines to {args.out!r}."
     )
-
-
-if __name__ == "__main__":
-    main()
 
