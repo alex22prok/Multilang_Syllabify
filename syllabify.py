@@ -1,7 +1,8 @@
 import sys
 import argparse
+import unicodedata
 
-
+#Defaults (can be overridden by files)
 DEFAULT_VOWELS = {'a','e','i','o','u','A','E','I','O','U'}
 DEFAULT_DIPHTHVOWELS = set()
 DEFAULT_DIPHTHONGS = set()
@@ -9,9 +10,23 @@ DEFAULT_FSILENTS = set()
 
 
 def read_vowel_file(filename):
-    with open(filename,'r') as f:
-        return {line.strip() for line in f}
+    with open(filename,'r', encoding="utf-8") as f:
+        return {line.strip() for line in f } #if line.stript()
 
+def nfc(s: str) -> str:
+    """Normalize to NFC for robust Unicode comparison."""
+    return unicodedata.normalize("NFC", s)
+
+def read_vowel_file(filename, encoding="utf-8"):
+    chars = set()
+    with open(filename, 'r', encoding=encoding) as f:
+        for line in f:
+            line = line.strip() 
+            if not line:
+                continue
+            #each line is one unit
+            chars.add(nfc(line))
+    return chars
 
 def find_nuclei(word, vowels=DEFAULT_VOWELS, diphthvowels=DEFAULT_DIPHTHVOWELS, diphthongs=DEFAULT_DIPHTHONGS, finalsilents=DEFAULT_FSILENTS):
     syllindices = [0]*len(word)
@@ -47,6 +62,8 @@ def segment_cluster(cluster, onsets, codas):
 
 
 def syllabify(word, vowels=DEFAULT_VOWELS, diphthvowels=DEFAULT_DIPHTHVOWELS, diphthongs=DEFAULT_DIPHTHONGS, onsets=set(), codas=set(), finalsilents=set()):
+    if not word:
+        return [""]
     syllindices = find_nuclei(word, vowels, diphthvowels, diphthongs, finalsilents)
     nucindices = [i for i,syllnum in enumerate(syllindices) if syllnum > 0]
     #degenerate case with no nuclei
@@ -56,18 +73,24 @@ def syllabify(word, vowels=DEFAULT_VOWELS, diphthvowels=DEFAULT_DIPHTHVOWELS, di
     for i, nucindex in enumerate(nucindices):
         if i > 0:
             #mark the onset start index
-            relativeonsetindex = segment_cluster(word[nucindices[i-1]+1:nucindex],onsets,codas)
-            syllindices[nucindices[i-1]+relativeonsetindex+1] = syllindices[nucindex]
+            #relativeonsetindex = segment_cluster(word[nucindices[i-1]+1:nucindex],onsets,codas)
+            #syllindices[nucindices[i-1]+relativeonsetindex+1] = syllindices[nucindex]
+            cluster = word[nucindices[i-1] + 1 : nucindex]
+            split = segment_cluster(cluster, onsets, codas)
+            onset_start = nucindices[i-1] + 1 + split
+            syllindices[onset_start] = syllindices[nucindex]  
     #segment the word onset to onset
     syllindices[0] = 1
     maxsyll = syllindices[nucindices[-1]]
     syllindices.append(maxsyll+1)
-#    for i in range(1,maxsyll+1):
-#        print i, maxsyll
-#        print word[syllindices.index(i):syllindices.index(i+1)], syllindices.index(i),syllindices.index(i+1)
-    return [word[syllindices.index(i):syllindices.index(i+1)] for i in range(1,maxsyll+1)]
+    '''
+    for i in range(1,maxsyll+1):
+        print i, maxsyll
+        print word[syllindices.index(i):syllindices.index(i+1)], syllindices.index(i),syllindices.index(i+1)
+    '''
+    return [word[syllindices.index(i):syllindices.index(i+1)] for i in range(1, maxsyll + 1)]
 
-
+'''
 def syllabify_textfile(textfile, vowels, diphthvowels, diphthongs, onsets, codas):
     with open(textfile, 'r') as f:
         lines = []
@@ -78,8 +101,27 @@ def syllabify_textfile(textfile, vowels, diphthvowels, diphthongs, onsets, codas
                     words.append(word.strip())
             lines.append([syllabify(word, vowels, diphthvowels, diphthongs, onsets, codas) for word in words])
         return lines
+'''
 
+def syllabify_textfile(textfile, vowels, diphthvowels, diphthongs,
+                       onsets, codas, finalsilents=DEFAULT_FSILENTS, encoding="utf-8"):
+    #Input: corpus text file
+    #Output: nested list [ [ [syl1,syl2,...] (word1), [ ... ] (word2), ... ] (line1), ... ]
 
+    lines_out = []
+    with open(textfile, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = nfc(line)
+            raw_words = line.strip().split()
+            words = [w.strip() for w in raw_words if w.strip()]
+            syllabified_line = [
+                syllabify(w, vowels, diphthvowels, diphthongs, onsets, codas, finalsilents)
+                for w in words
+            ]
+            lines_out.append(syllabified_line)
+    return lines_out
+
+'''
 def train_clusters(textfile, vowels, diphthvowels, diphthongs=set()):
     onsets = set()
     codas = set()
@@ -97,10 +139,36 @@ def train_clusters(textfile, vowels, diphthvowels, diphthongs=set()):
         onsets.add(word[:nucindices.index(1)])
         codas.add(word[nucindices.index(max(nucindices))+1:])
     return onsets, codas
+'''
+
+def train_clusters(textfile, vowels, diphthvowels, diphthongs=DEFAULT_DIPHTHONGS, finalsilents=DEFAULT_FSILENTS, encoding="utf-8"):
+
+    #Estimate possible onset and coda clusters from text file.
+    #Here we treat all words in the text (whitespace-separated) as training data.
+    onsets = set()
+    codas = set()
+
+    with open(textfile, 'r', encoding="utf-8") as f:
+        for line in f:
+            line = nfc(line)
+            for word in line.strip().split():
+                word = word.strip()
+                if not word:
+                    continue
+                nucindices = find_nuclei(word, vowels, diphthvowels, diphthongs, finalsilents)
+                if max(nucindices) == 0:
+                    #cannot be syllabified (no nuclei) → skip
+                    continue
+                first_nuc = nucindices.index(1)
+                last_nuc = nucindices.index(max(nucindices))
+                onsets.add(word[:first_nuc]) #onset before first nucleus
+                codas.add(word[last_nuc+1:]) #coda after last nucleus
+
+    return onsets, codas
 
 
 def write_output(syllabifiedlines, outputfile, delim):
-    with open(outputfile, 'w') as f:
+    with open(outputfile, 'w', encoding="utf-8") as f:
         for line in syllabifiedlines:
             words = []
             for word in line:
@@ -122,6 +190,7 @@ if __name__ == "__main__":
     parser.add_argument('-c','--codafile', help="list of permitted codas. Can be overwridden by trainclusters", type=str)
     parser.add_argument('-t','--trainclusters', help="learn potential onset and coda clusters from the data", action="store_true")
     parser.add_argument('--delim', help="delimiter (default: [space])",default=" ")
+    parser.add_argument('--encoding', default='utf-8', help="Text encoding for input and config files (default: utf-8; e.g. 'cp1252').")
     
     args = parser.parse_args()
 
@@ -130,21 +199,26 @@ if __name__ == "__main__":
     diphthongs = DEFAULT_DIPHTHONGS
     onsets = set()
     codas = set()
+    finalsilents = DEFAULT_FSILENTS
+    enc = args.encoding
+
     if args.vowelfile:
-        vowels = read_vowel_file(args.vowelfile)
+        vowels = read_vowel_file(args.vowelfile, encoding=enc)
     if args.diphthongingvowelfile:
-        diphthvowels = read_vowel_file(args.diphthongingvowelfile)
+        diphthvowels = read_vowel_file(args.diphthongingvowelfile, encoding=enc)
     if args.diphthongfile:
-        diphthongs = read_vowel_file(args.diphthongfile)
+        diphthongs = read_vowel_file(args.diphthongfile, encoding=enc)
     if args.onsetfile:
-        onsets = read_vowel_file(args.onsetfile)
+        onsets = read_vowel_file(args.onsetfile, encoding=enc)
     if args.codafile:
-        codas = read_vowel_file(args.codafile)
+        codas = read_vowel_file(args.codafile, encoding=enc)
+    
     if args.trainclusters:
         print("Training Onsets...")
-        onsets, codas = train_clusters(args.textfile, vowels, diphthvowels, diphthongs)
+        onsets, codas = train_clusters(args.textfile, vowels, diphthvowels, diphthongs, finalsilents, encoding=enc)
+    
     print("\nSyllabifying...")
-    syllabifiedlines = syllabify_textfile(args.textfile, vowels, diphthvowels, diphthongs, onsets, codas)
+    syllabifiedlines = syllabify_textfile(args.textfile, vowels, diphthvowels, diphthongs, onsets, codas, finalsilents, encoding=enc)
 
     if args.outputfile:
         write_output(syllabifiedlines, args.outputfile, args.delim)
@@ -152,3 +226,4 @@ if __name__ == "__main__":
         for syllabifiedwords in syllabifiedlines:
             for word in syllabifiedwords:
                 print(" ".join(word))
+            print()
