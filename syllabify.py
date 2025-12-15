@@ -21,7 +21,7 @@ def read_vowel_file(filename, encoding="utf-8"):
     chars = set()
     with open(filename, 'r', encoding=encoding) as f:
         for line in f:
-            line = line.strip()
+            line = line.strip() 
             if not line:
                 continue
             #each line is one unit
