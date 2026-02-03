@@ -1,4 +1,4 @@
-#!/usr/bin/sh
+ #!/usr/bin/sh
 
 echo "EXAMPLE 1"
 #-h for list of arguments
